@@ -44,7 +44,7 @@ An unofficial static recompilation of *Madagascar: Escape 2 Africa* (`Title ID: 
    ```
    Output is written to `out\build\web-wasm64-release\web\`.
 
-4. **Serve & Play:** Run `run_web.bat` and open the printed URL (`http://127.0.0`) in Chrome or Edge (WebGPU + Memory64 + JSPI required).
+4. **Serve & Play:** Run `run_web.bat` and open the printed URL (`http://127.0.0.1`) in Chrome or Edge (WebGPU + Memory64 + JSPI required).
 
 ---
 
