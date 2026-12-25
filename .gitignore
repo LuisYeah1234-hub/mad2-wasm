@@ -1,0 +1,64 @@
+# Build directories & CMake artifacts
+build/
+build-*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+Makefile
+*.ninja
+.ninja_deps
+.ninja_log
+
+# Compiled binaries & WebAssembly outputs
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.wasm
+*.wasm.map
+*.wast
+*.wat
+*.data
+*.worker.js
+*.aw.js
+
+# Generated recompilation code & local assets
+out
+generated/
+codegen/
+recomp_out/
+assets/
+game/
+dump/
+iso/
+extracted/
+*.xex
+*.iso
+*.zar
+*.arc
+*.pak
+*.bnk
+*.bld
+*.arc
+*.xma
+*.bik
+
+# Emscripten & local caches
+.emscripten_cache/
+__pycache__/
+*.py[cod]
+
+# IDE & OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

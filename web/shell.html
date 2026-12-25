@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mad2 Recompilation in WebAssembly</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #ccc; font: 14px sans-serif; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #status { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+            background: #111; padding: 2rem; text-align: center; white-space: pre-wrap; z-index: 10000; }
+  #status[hidden] { display: none; }
+  #mad2-fetch-hud {
+    position: fixed; right: 16px; bottom: 16px; width: 270px; padding: 10px 14px;
+    border-radius: 8px; background: rgba(14, 17, 23, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.16); color: #e8ecf2;
+    font: 600 12px/1.4 system-ui, -apple-system, sans-serif;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+    pointer-events: none; z-index: 9999; opacity: 1; transition: opacity 0.25s ease;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="status" hidden></div>
+<div id="mad2-fetch-hud">
+  <div id="mad2-fetch-title" style="margin-bottom: 3px;">Initializing engine...</div>
+  <div id="mad2-fetch-sub" style="font-size: 11px; font-weight: 500; color: #9aa6b8; margin-bottom: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Loading WebAssembly...</div>
+  <div style="width: 100%; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden;">
+    <div id="mad2-fetch-bar" style="width: 25%; height: 100%; background: linear-gradient(90deg, #3b82f6, #22c55e); transition: width 0.15s ease;"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const hud = document.getElementById('mad2-fetch-hud');
+  const title = document.getElementById('mad2-fetch-title');
+  const sub = document.getElementById('mad2-fetch-sub');
+  const bar = document.getElementById('mad2-fetch-bar');
+
+  let active = 0, totalBytes = 0, chunkCount = 0, lastFile = '', idleTimer = null, hideTimer = null;
+
+  function scheduleHide() {
+    clearTimeout(idleTimer);
+    clearTimeout(hideTimer);
+    idleTimer = setTimeout(() => {
+      if (active > 0) return;
+      const mb = (totalBytes / (1024 * 1024)).toFixed(1);
+      title.style.color = '#4ade80';
+      title.textContent = mb > 0 ? `Assets ready (${mb} MB)` : 'Engine ready';
+      sub.textContent = 'Finished fetching';
+      bar.style.width = '100%';
+      hideTimer = setTimeout(() => { hud.style.opacity = '0'; }, 1800);
+    }, 800);
+  }
+
+  function render() {
+    clearTimeout(idleTimer);
+    clearTimeout(hideTimer);
+    hud.style.opacity = '1';
+    const mb = (totalBytes / (1024 * 1024)).toFixed(1);
+    if (active > 0) {
+      title.style.color = '#e8ecf2';
+      title.textContent = `Fetching game data (${active} active)...`;
+      sub.textContent = `${lastFile} — ${mb} MB`;
+      const pct = Math.min(92, Math.round(100 * (1 - Math.exp(-chunkCount / 25))));
+      bar.style.width = Math.max(15, pct) + '%';
+    } else {
+      scheduleHide();
+    }
+  }
+
+  const bc = new BroadcastChannel('mad2_net');
+  bc.onmessage = (e) => {
+    const d = e.data;
+    if (!d) return;
+    active = Math.max(0, active + (d.delta || 0));
+    if (d.delta > 0) chunkCount++;
+    totalBytes += d.bytes || 0;
+    if (d.file) lastFile = d.file;
+    render();
+  };
+})();
+
+  const runtimeArguments = [];
+  const params = new URLSearchParams(location.search);
+  for (const [name, value] of params) {
+    runtimeArguments.push(value === '' ? `--${name}` : `--${name}=${value}`);
+  }
+  if (!params.has('web_assets_url')) {
+    runtimeArguments.push('--web_assets_url=/assets');
+  }
+  if (!params.has('log_file')) {
+    runtimeArguments.push('--log_file=/opfs/mad2/logs/mad2_logs.log');
+  }
+
+  const statusEl = document.getElementById('status');
+  function showStatus(text) {
+    console.error(text);
+    statusEl.hidden = false;
+    statusEl.textContent = text;
+  }
+
+  const canvasElement = document.getElementById('canvas');
+  canvasElement.width = Math.round(canvasElement.clientWidth * devicePixelRatio);
+  canvasElement.height = Math.round(canvasElement.clientHeight * devicePixelRatio);
+
+  var Module = {
+    arguments: runtimeArguments,
+    noInitialRun: true,
+    canvas: canvasElement,
+    print: console.log,
+    printErr: console.error,
+    onRuntimeInitialized: async () => {
+      if (browserError) return;
+      try {
+        const { WebInput } = await import('./input.js');
+        const input = new WebInput(canvasElement, Module.wasmMemory.buffer,
+                                   Number(Module._mad2_web_input_block()));
+        input.start();
+        window._webInput = input;
+
+        import('./audio.js').then(({ WebAudio }) => {
+          const audio = new WebAudio(Module);
+          window._webAudio = audio;
+          return audio.start();
+        }).catch(err => console.warn('WebAudio failed:', err));
+
+        canvasElement.focus();
+        Module.callMain(runtimeArguments);
+      } catch (err) {
+        showStatus(`Startup error: ${err}`);
+      }
+    },
+    onAbort: (reason) => showStatus(`Runtime stopped: ${reason}. Reload to retry.`),
+    onExit: (code) => {
+      window._webInput?.stop();
+      window._webAudio?.stop();
+      if (code !== 0) showStatus(`Game stopped with code ${code}. Reload to retry.`);
+    },
+  };
+
+  let browserError = '';
+  if (!crossOriginIsolated) {
+    browserError = 'Cross-origin isolation is required (COOP/COEP headers).';
+  } else if (typeof WebAssembly.Suspending !== 'function' ||
+             !WebAssembly.validate(Uint8Array.from([0,97,115,109,1,0,0,0,5,4,1,7,1,1]))) {
+    browserError = 'Shared Memory64 and JSPI are required. Use current Chrome or Edge.';
+  } else if (!navigator.gpu) {
+    browserError = 'WebGPU is unavailable. Enable hardware WebGPU in Chrome or Edge.';
+  }
+  if (browserError) {
+    showStatus(browserError);
+  }
+  window.addEventListener('error', (e) => {
+    if (!browserError) showStatus(`Runtime error: ${e.message}`);
+  });
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>
